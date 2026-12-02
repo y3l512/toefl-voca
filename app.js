@@ -634,7 +634,8 @@ const TOEFL_WORD_FREQUENCY = {
   "random manner":4, "tendril":4, "preciptation":4, "poleward":4
 };
 
-// Sort words by TOEFL academic frequency tier (Tier 1 first → Tier 4 last)
+// Sort words by TOEFL academic frequency tier (Tier 1 at end/top of stack → Tier 4 at start/bottom)
+// Because allCardStack pops from the end (stack[stack.length - 1]), Tier 1 must be placed at the end.
 // Within the same tier, order is randomized for variety each study session
 function sortByFrequency(words) {
   return [...words]
@@ -645,7 +646,7 @@ function sortByFrequency(words) {
            || 3,
       _rand: Math.random()
     }))
-    .sort((a, b) => a._tier !== b._tier ? a._tier - b._tier : a._rand - b._rand)
+    .sort((a, b) => a._tier !== b._tier ? b._tier - a._tier : a._rand - b._rand)
     .map(({ _tier, _rand, ...w }) => w);
 }
 
