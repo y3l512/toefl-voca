@@ -451,7 +451,9 @@ const TOEFL_SENTENCE_MAP = {
   "foliage": { meaning: "[명] 나뭇잎 / 잎 / 군엽", en: "The dense rainforest foliage prevents direct sunlight from reaching the delicate understory vegetation below.", ko: "울창한 열대우림의 나뭇잎은 직사광선이 아래의 연약한 하층 식생에 도달하는 것을 차단한다." },
   "pungent": { meaning: "[형] (맛·냄새가) 톡 쏘는 / 자극적인 / 신랄한", en: "Certain desert plants secrete pungent chemical compounds to deter herbivorous insects and grazing animals.", ko: "특정 사막 식물들은 초식 곤충과 방목 동물을 쫓아내기 위해 톡 쏘는 자극적인 화학 화합물을 분비한다." },
   "impart": { meaning: "[동] (지식 등을) 전하다, 가르치다 / (성질을) 부여하다, 주다", en: "Experienced tribal elders gathered around the fire to impart traditional ecological knowledge to the younger generation.", ko: "경험 많은 부족 장로들은 젊은 세대에게 전통 생태학적 지식을 전하고 가르치기 위해 불 주변에 모였다." },
-  "airborne": { meaning: "[형] 공기로 운반되는 / 공중의 / 하늘에 떠 있는", en: "Volcanic eruptions eject massive ash plumes that release fine airborne particulates into the upper atmosphere.", ko: "화산 폭발은 상층 대기로 미세한 공기 중(공기로 운반되는) 미립자를 방출하는 거대한 화산재 기둥을 뿜어낸다." }
+  "airborne": { meaning: "[형] 공기로 운반되는 / 공중의 / 하늘에 떠 있는", en: "Volcanic eruptions eject massive ash plumes that release fine airborne particulates into the upper atmosphere.", ko: "화산 폭발은 상층 대기로 미세한 공기 중(공기로 운반되는) 미립자를 방출하는 거대한 화산재 기둥을 뿜어낸다." },
+  "deviate": { meaning: "[동] 벗어나다 / 일탈하다 / 빗나가다", en: "Migratory birds rarely deviate from their established seasonal routes unless severe storms disrupt wind patterns.", ko: "철새들은 극심한 폭풍이 바람 패턴을 교란하지 않는 한 정해진 계절 이동 경로에서 좀처럼 벗어나지 않는다." },
+  "chiefly": { meaning: "[부] 주로 / 대체로 / 무엇보다도", en: "Early Mesopotamian agriculture depended chiefly on seasonal river flooding and complex irrigation canals.", ko: "초기 메소포타미아 농업은 주로 계절적 강 범람과 정교한 관개 수로에 의존했다." }
 };
 
 // --- Application State ---
@@ -567,7 +569,7 @@ const TOEFL_WORD_FREQUENCY = {
   "discharge":2, "embrace":2, "stunt":2, "orchestrate":2, "compelling":2,
   "dismantle":2, "traction":2, "retention":2, "cater":2, "consensus":2,
   "dedication":2, "eclipse":2, "spur":2, "endeavor":2, "tactic":2,
-  "multifaceted":2, "impart":2, "distress":2, "oppression":2, "repression":2,
+  "multifaceted":2, "impart":2, "deviate":2, "chiefly":2, "distress":2, "oppression":2, "repression":2,
   "synthetic":2, "molecule":2, "enzyme":2, "intermediary":2, "lucrative":2,
   "hostility":2, "vessel":2, "bypass":2, "clinical":2, "precision":2,
   "discrepancy":2, "resolution":2, "orthodox":2, "declaration":2,
