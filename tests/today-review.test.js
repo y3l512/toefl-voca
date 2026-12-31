@@ -80,3 +80,111 @@ test('last-day wrong resets spaced interval even if previously remembered',()=>{
   rate(data,id,'known',next);
   assert.equal(data.cards[id].due,'2027-01-02');
 });
+
+const { blankRecord, newSyncState, adopt, enact, applyActions, undoToken } = require('../today-review');
+const ctx={words,tier,known:new Set(),favorites:new Set()};
+function upload(client,server) {
+  const result=applyActions(server,client.pending,ctx);
+  adopt(client,result.record);
+  return result.record;
+}
+test('two devices share exactly one 30-card deck, ratings, and undo',()=>{
+  const a=newSyncState(null,'phone'),b=newSyncState(null,'pc');
+  enact(a,{type:'ensure',day},ctx);
+  let server=upload(a,blankRecord());
+  enact(b,{type:'ensure',day},ctx);
+  server=upload(b,server);
+  assert.deepEqual(a.base.data.session.queue,b.base.data.session.queue);
+  const id=server.data.session.queue[0];
+  enact(a,{type:'rate',day,id,rating:'again'},ctx);
+  server=upload(a,server);adopt(b,server);
+  assert.equal(b.base.data.session.completed.length,0);
+  assert.equal(b.base.data.session.queue.at(-1),id);
+  const next=b.base.data.session.queue[0];
+  enact(b,{type:'rate',day,id:next,rating:'known'},ctx);
+  server=upload(b,server);adopt(a,server);
+  assert.equal(a.base.data.session.completed.length,1);
+  enact(a,{type:'undo',day,target:undoToken(a.base.data.session.history.at(-1))},ctx);
+  server=upload(a,server);adopt(b,server);
+  assert.equal(b.base.data.session.completed.length,0);
+  assert.equal(b.base.data.session.queue[0],next);
+});
+test('queued offline action replays against concurrent cloud progress; retry is idempotent',()=>{
+  const a=newSyncState(null,'phone'),b=newSyncState(null,'pc');
+  enact(a,{type:'ensure',day},ctx);
+  let server=upload(a,blankRecord());
+  server=upload(b,server);
+  const [first,second]=server.data.session.queue;
+  enact(a,{type:'rate',day,id:first,rating:'known'},ctx);
+  enact(b,{type:'rate',day,id:second,rating:'known'},ctx);
+  const pending=JSON.parse(JSON.stringify(b.pending));
+  server=upload(a,server);
+  const reloaded=JSON.parse(JSON.stringify(b));
+  server=upload(reloaded,server);
+  assert.equal(server.data.session.completed.length,2);
+  const replay=applyActions(server,pending,ctx).record;
+  assert.deepEqual(replay,server);
+  assert.equal(reloaded.pending.length,0);
+});
+test('concurrent known and again cannot count twice or resurrect a completed card',()=>{
+  const a=newSyncState(null,'phone'), b=newSyncState(null,'pc');
+  enact(a,{type:'ensure',day},ctx);
+  let server=upload(a,blankRecord());server=upload(b,server);
+  const id=server.data.session.queue[0];
+  enact(a,{type:'rate',day,id,rating:'known'},ctx);
+  enact(b,{type:'rate',day,id,rating:'again'},ctx);
+  server=upload(a,server);server=upload(b,server);
+  assert.equal(server.data.session.completed.length,1);
+  assert(!server.data.session.queue.includes(id));
+});
+test('legacy local records migrate, later empty device cannot overwrite, old snapshots ignored',()=>{
+  const legacy=freshData();start(legacy);rate(legacy,'w0','known',day);
+  const a=newSyncState(legacy,'phone'),b=newSyncState(null,'pc');
+  let server=upload(a,blankRecord());
+  const old=JSON.parse(JSON.stringify(server));
+  server=upload(b,server);adopt(a,server);
+  assert.equal(server.data.session.completed.length,1);
+  assert.equal(server.data.cards.w0.due,'2027-01-01');
+  assert.equal(adopt(a,old),false);
+  assert.equal(a.base.revision,server.revision);
+});
+test('day rollover is shared and late previous-day operations cannot overwrite new deck',()=>{
+  const a=newSyncState(null,'phone'), b=newSyncState(null,'pc');
+  enact(a,{type:'ensure',day},ctx);
+  let server=upload(a,blankRecord());server=upload(b,server);
+  const id=server.data.session.queue[0], next=addDays(day,1);
+  enact(a,{type:'ensure',day:next},ctx);
+  server=upload(a,server);
+  enact(b,{type:'rate',day,id,rating:'known'},ctx);
+  server=upload(b,server);
+  assert.equal(server.data.session.day,next);
+  assert.equal(server.data.session.completed.length,0);
+});
+test('Korea midnight is consistent regardless of browser timezone',()=>{
+  const {dayKey}=require('../today-review');
+  assert.equal(dayKey(new Date('2026-12-31T14:59:59Z')),'2026-12-31');
+  assert.equal(dayKey(new Date('2026-12-31T15:00:00Z')),'2027-01-01');
+});
+test('Firebase adapter writes only isolated today document with transactional revision',async()=>{
+  const vm=require('node:vm'),fs=require('node:fs'), sandbox={window:{},console, firebase:{firestore:{FieldValue:{serverTimestamp:()=>123}}}};
+  let persisted=null, path, writes=0, snapshotListener=null;
+  sandbox.db={
+    collection:name=>({doc:id=>{path=name+'/'+id;return {onSnapshot:(_opts,cb)=>{snapshotListener=cb;return ()=>{};}};}}),
+    runTransaction:async cb=>cb({
+      get:async()=>({exists:!!persisted,data:()=>persisted}),
+      set:(_ref,payload)=>{persisted=payload;writes++;}
+    })
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(require.resolve('../firebase-config.js'),'utf8')+'\nfirestoreDb=db;',sandbox);
+  const first=await sandbox.cloudTransactTodayReview(before=>({revision:1,data:freshData(),applied:{phone:1}}));
+  assert.equal(path,'voca_sync/today_review');
+  assert.equal(first.revision,1);
+  assert.equal(writes,1);
+  await sandbox.cloudTransactTodayReview(before=>before);
+  assert.equal(writes,1);
+  let received;
+  sandbox.cloudListenTodayReview(value=>received=value,err=>{throw err;});
+  snapshotListener({exists:true,metadata:{hasPendingWrites:false,fromCache:false},data:()=>persisted});
+  assert.equal(received.revision,1);
+});

@@ -488,6 +488,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   loadSavedState();
   await initCloudDB();
   await fetchAndParseCSV();
+  state.todayWordsReady = true;
   bindEvents();
   bindEditModalEvents();
   bindKeyboardShortcuts();

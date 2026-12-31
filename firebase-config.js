@@ -334,3 +334,31 @@ function saveFirebaseConfig(configObj) {
     return false;
   }
 }
+
+/** Today review uses its own document; existing favorites, known words and MCP never write here. */
+function todayReviewDocRef() {
+  return firestoreDb && firestoreDb.collection(SYNC_COLLECTION).doc('today_review');
+}
+async function cloudTransactTodayReview(transform) {
+  const ref = todayReviewDocRef();
+  if (!ref) throw new Error('Firebase unavailable');
+  return firestoreDb.runTransaction(async tx => {
+    const snap = await tx.get(ref);
+    // Fail rather than silently overwrite a malformed cloud record.
+    const before = snap.exists ? JSON.parse(snap.data().review_json) : null;
+    const after = transform(before);
+    if (!snap.exists || after.revision !== before.revision) {
+      tx.set(ref, { review_json: JSON.stringify(after), updated_at: firebase.firestore.FieldValue.serverTimestamp() });
+    }
+    return after;
+  });
+}
+function cloudListenTodayReview(onData, onError) {
+  const ref = todayReviewDocRef();
+  if (!ref) return null;
+  return ref.onSnapshot({ includeMetadataChanges: true }, snap => {
+    if (snap.metadata.hasPendingWrites || snap.metadata.fromCache) return;
+    try { onData(snap.exists ? JSON.parse(snap.data().review_json) : null); }
+    catch (err) { onError(err); }
+  }, onError);
+}
