@@ -2,6 +2,8 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const translateHandler = require('./api/translate');
+const mcpHandler = require('./api/mcp');
+const oauthHandler = require('./api/oauth');
 
 const PORT = process.env.PORT || 8099;
 const PUBLIC_DIR = __dirname;
@@ -21,12 +23,31 @@ const MIME_TYPES = {
 const server = http.createServer((req, res) => {
   // CORS Headers
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, Accept, Mcp-Session-Id, MCP-Protocol-Version');
 
   if (req.method === 'OPTIONS') {
     res.writeHead(204);
     res.end();
+    return;
+  }
+
+  const reqUrlPath = (req.url || '/').split('?')[0];
+
+  // Handle Remote MCP endpoint
+  if (reqUrlPath === '/mcp' || reqUrlPath === '/api/mcp') {
+    mcpHandler(req, res);
+    return;
+  }
+
+  // Handle OAuth 2.1 Discovery, DCR, Authorization, and Token endpoints
+  if (
+    reqUrlPath.startsWith('/.well-known/oauth-') ||
+    reqUrlPath === '/.well-known/openid-configuration' ||
+    reqUrlPath.startsWith('/oauth/') ||
+    reqUrlPath === '/api/oauth'
+  ) {
+    oauthHandler(req, res);
     return;
   }
 

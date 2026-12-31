@@ -874,6 +874,7 @@ function isPosMismatchMeaning(word, meaning) {
   if (!word || !meaning) return true;
   const clean = word.toLowerCase().trim();
   const m = meaning.trim();
+  if (/^\[[^\]]+\]/.test(m)) return false;
   if (TOEFL_SENTENCE_MAP[clean]?.meaning && m !== TOEFL_SENTENCE_MAP[clean].meaning) {
     // Check if current meaning has wrong POS (e.g. verb without ~다 or adj ending in ~적)
     if (!/다$/.test(m) && /다$/.test(TOEFL_SENTENCE_MAP[clean].meaning)) return true;
@@ -1009,12 +1010,14 @@ function areSetsEqual(setA, setB) {
   return true;
 }
 
-function handleCloudRealtimeUpdate({ favorites, knownWords }) {
+function handleCloudRealtimeUpdate({ favorites, knownWords, customWords }) {
   // Ignore realtime cloud callbacks while a card swipe animation is in progress
   // to prevent re-rendering the swiped card mid-animation
   if (state.isSwipingCard) return;
 
   let changed = false;
+  let customChanged = false;
+
   if (favorites && !areSetsEqual(favorites, state.favorites)) {
     state.favorites = favorites;
     saveFavorites();
@@ -1025,14 +1028,49 @@ function handleCloudRealtimeUpdate({ favorites, knownWords }) {
     saveKnownWords();
     changed = true;
   }
+
+  if (Array.isArray(customWords) && customWords.length > 0) {
+    const editedMap = getEditedWordsMap();
+    for (const c of customWords) {
+      if (!c || !c.word) continue;
+      const existing = state.words.find(
+        w => w.id === c.id || w.word.toLowerCase().trim() === String(c.word).toLowerCase().trim()
+      );
+      if (!existing) {
+        const edit = editedMap[c.id] || editedMap[String(c.word).toLowerCase().trim()];
+        const exObj = getExampleSentenceAndTranslation(c.word, c.meaning);
+        const wordObj = {
+          id: c.id,
+          word: edit?.word || c.word,
+          meaning: edit?.meaning || c.meaning || '',
+          exampleSentence: edit?.exampleSentence || c.example_sentence || exObj.sentence,
+          exampleTranslation: edit?.exampleTranslation || c.example_translation || exObj.translation,
+          isFavorite: state.favorites.has(c.id),
+          isKnown: state.knownWords.has(c.id),
+          status: state.knownWords.has(c.id) ? 'known' : 'unseen'
+        };
+        sanitizeExampleSentence(wordObj);
+        state.words.unshift(wordObj);
+        customChanged = true;
+        changed = true;
+      }
+    }
+  }
+
   if (changed) {
     state.words.forEach(w => {
       w.isFavorite = state.favorites.has(w.id);
       w.isKnown = state.knownWords.has(w.id);
       w.status = w.isKnown ? 'known' : 'unseen';
     });
-    state.allCardStack = state.allCardStack.filter(w => !state.knownWords.has(w.id));
-    state.favCardStack = state.favCardStack.filter(w => state.favorites.has(w.id));
+    if (customChanged) {
+      const unmemorized = state.words.filter(w => !state.knownWords.has(w.id));
+      state.allCardStack = sortByFrequency(unmemorized);
+      state.favCardStack = shuffleArray(state.words.filter(w => state.favorites.has(w.id)));
+    } else {
+      state.allCardStack = state.allCardStack.filter(w => !state.knownWords.has(w.id));
+      state.favCardStack = state.favCardStack.filter(w => state.favorites.has(w.id));
+    }
     updateUI();
   }
 }
@@ -2791,23 +2829,6 @@ async function repairPlaceholderMeanings() {
         }
         repairedCount++;
       }
-    }
-  }
-
-  // Also sync any custom words that were upgraded synchronously by sanitizeExampleSentence()
-  if (state.isCloudSynced && typeof cloudPushAllCustomWords === 'function') {
-    const customWordsInState = state.words
-      .filter(w => String(w.id || '').startsWith('user_'))
-      .map(w => ({
-        id: w.id,
-        word: w.word,
-        meaning: w.meaning,
-        example_sentence: w.exampleSentence || '',
-        example_translation: w.exampleTranslation || '',
-        created_at: w.created_at || new Date().toISOString()
-      }));
-    if (customWordsInState.length > 0) {
-      cloudPushAllCustomWords(customWordsInState);
     }
   }
 

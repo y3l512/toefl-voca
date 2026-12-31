@@ -25,7 +25,8 @@ function fetchJson(url, redirectCount = 0) {
       reject(new Error('Too many redirects'));
       return;
     }
-    https.get(url, {
+    const req = https.get(url, {
+      timeout: 5000,
       headers: {
         'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
         'Accept': 'application/json, text/plain, */*'
@@ -50,7 +51,11 @@ function fetchJson(url, redirectCount = 0) {
           reject(new Error(`HTTP ${res.statusCode}`));
         }
       });
-    }).on('error', reject);
+    });
+    req.on('timeout', () => {
+      req.destroy(new Error('Request timeout'));
+    });
+    req.on('error', reject);
   });
 }
 
@@ -380,7 +385,55 @@ async function fetchRealExampleFromServer(word) {
   return { exampleSentence, definition, partOfSpeech, allPosList };
 }
 
-module.exports = async (req, res) => {
+/**
+ * Enrich a word or idiom with POS, Korean meaning, TOEFL example sentence, and Korean translation.
+ */
+async function enrichWordData(text, overrides = {}) {
+  const cleanText = String(text || '').trim();
+  const needTranslation = !overrides.meaning;
+  const needExample = !overrides.exampleSentence;
+  const needPos = !overrides.partOfSpeech;
+
+  const [translated, dictInfo] = await Promise.all([
+    needTranslation ? translateGoogleGTXServer(cleanText, 'ko') : Promise.resolve(''),
+    (needTranslation || needExample || needPos)
+      ? fetchRealExampleFromServer(cleanText)
+      : Promise.resolve({ exampleSentence: '', definition: '', partOfSpeech: '', allPosList: [] })
+  ]);
+
+  const effectivePos = normalizePosTag(overrides.partOfSpeech) || dictInfo.partOfSpeech || '';
+  const allPosList = dictInfo.allPosList || [];
+
+  let finalMeaning = (overrides.meaning || '').trim();
+  if (!finalMeaning) {
+    let rawMeaning = translated;
+    if (!rawMeaning && dictInfo.definition) {
+      const cleanDef = dictInfo.definition.replace(/^(\s*\([^)]*\)\s*)+/g, '').split(';')[0].replace(/\.$/, '').trim();
+      rawMeaning = await translateGoogleGTXServer(cleanDef, 'ko');
+    }
+    finalMeaning = await formatKoreanMeaningByPOS(cleanText, rawMeaning, effectivePos, allPosList);
+  }
+
+  let finalExample = (overrides.exampleSentence || '').trim();
+  if (!finalExample) {
+    finalExample = dictInfo.exampleSentence || composeContextualToeflSentence(cleanText, effectivePos);
+  }
+
+  let finalExampleTranslation = (overrides.exampleTranslation || '').trim();
+  if (!finalExampleTranslation && finalExample) {
+    finalExampleTranslation = await translateGoogleGTXServer(finalExample, 'ko');
+  }
+
+  return {
+    translated: finalMeaning || '',
+    exampleSentence: finalExample || '',
+    exampleTranslation: finalExampleTranslation || '',
+    definition: dictInfo.definition || '',
+    partOfSpeech: effectivePos || ''
+  };
+}
+
+const handler = async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
@@ -400,40 +453,25 @@ module.exports = async (req, res) => {
       return;
     }
 
-    const translated = await translateGoogleGTXServer(text, 'ko');
-
     if (!includeExample) {
+      const translated = await translateGoogleGTXServer(text, 'ko');
       res.status(200).json({ translated: translated || '' });
       return;
     }
 
-    const { exampleSentence, definition, partOfSpeech, allPosList } = await fetchRealExampleFromServer(text);
-    let rawMeaning = translated;
-    if (!rawMeaning && definition) {
-      const cleanDef = definition.replace(/^(\s*\([^)]*\)\s*)+/g, '').split(';')[0].replace(/\.$/, '').trim();
-      rawMeaning = await translateGoogleGTXServer(cleanDef, 'ko');
-    }
-
-    const finalMeaning = await formatKoreanMeaningByPOS(text, rawMeaning, partOfSpeech, allPosList);
-
-    let finalExample = exampleSentence;
-    if (!finalExample) {
-      finalExample = composeContextualToeflSentence(text, partOfSpeech);
-    }
-
-    let exampleTranslation = '';
-    if (finalExample) {
-      exampleTranslation = await translateGoogleGTXServer(finalExample, 'ko');
-    }
-
-    res.status(200).json({
-      translated: finalMeaning || '',
-      exampleSentence: finalExample || '',
-      exampleTranslation: exampleTranslation || '',
-      definition: definition || '',
-      partOfSpeech: partOfSpeech || ''
-    });
+    const enriched = await enrichWordData(text);
+    res.status(200).json(enriched);
   } catch (err) {
     res.status(500).json({ error: err.message, translated: '' });
   }
 };
+
+handler.enrichWordData = enrichWordData;
+handler.translateGoogleGTXServer = translateGoogleGTXServer;
+handler.normalizePosTag = normalizePosTag;
+handler.inferPrimaryPOS = inferPrimaryPOS;
+handler.formatKoreanMeaningByPOS = formatKoreanMeaningByPOS;
+handler.composeContextualToeflSentence = composeContextualToeflSentence;
+handler.fetchJson = fetchJson;
+
+module.exports = handler;
