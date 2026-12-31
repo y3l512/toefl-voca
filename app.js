@@ -464,7 +464,7 @@ const state = {
   favorites: new Set(),// Set of favorited word IDs
   knownWords: new Set(),// Set of "Know" (알아요) word IDs
   swipeHistory: [],    // Undo stack for swiped cards
-  currentTab: 'tabAll',// 'tabAll' | 'tabFav' | 'tabAdd'
+  currentTab: 'tabToday',// 'tabToday' | 'tabAll' | 'tabFav' | 'tabAdd'
   allViewMode: 'card', // 'card' | 'list'
   favViewMode: 'list', // 'list' | 'card'
   searchAllQuery: '',
@@ -491,6 +491,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   bindEvents();
   bindEditModalEvents();
   bindKeyboardShortcuts();
+  switchTab('tabToday');
 });
 
 // Real-time Clock for iOS Status Bar
@@ -1393,6 +1394,7 @@ function updateUI() {
   renderCardStack('tabFav');
   renderListView('tabAll');
   renderListView('tabFav');
+  if (state.currentTab === 'tabToday' && typeof renderTodayReview === 'function') renderTodayReview();
 }
 
 function updateHeader() {
@@ -2463,7 +2465,7 @@ function switchTab(tabId) {
 
   const viewModeToggle = document.getElementById('viewModeToggle');
   if (viewModeToggle) {
-    if (tabId === 'tabAdd') {
+    if (tabId === 'tabAdd' || tabId === 'tabToday') {
       viewModeToggle.style.visibility = 'hidden';
       viewModeToggle.style.pointerEvents = 'none';
     } else {
@@ -2475,6 +2477,7 @@ function switchTab(tabId) {
   }
 
   updateHeader();
+  if (tabId === 'tabToday' && typeof renderTodayReview === 'function') renderTodayReview();
 }
 
 function setViewMode(mode) {
