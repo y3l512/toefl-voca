@@ -1201,60 +1201,15 @@ textarea.form-input {
 
 
 
-/* Today mode: existing colors, typography and flashcard component. */
+/* Today mode shares the same visual components and spacing as the original deck. */
 .bottom-nav .nav-item { width: 25%; }
-#tabToday { gap: 10px; }
-#tabToday [hidden] { display: none !important; }
-.today-summary {
-  flex-shrink: 0;
-  background: var(--card-bg);
-  border: 1px solid var(--card-border);
-  border-radius: var(--radius-md);
-  padding: 13px 15px;
-  box-shadow: var(--shadow-sm);
-}
-.today-progress-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.today-caption { font-size: 11px; font-weight: 600; color: var(--text-secondary); }
-#todayProgressText { display: block; font-size: 24px; letter-spacing: -0.7px; line-height: 1.2; margin-top: 3px; }
-.today-goal-setting { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; color: var(--text-secondary); font-size: 11px; font-weight: 600; }
-#todayGoal { border: 0; border-radius: 8px; background: var(--app-bg); color: var(--primary); font: inherit; font-size: 13px; font-weight: 700; padding: 6px 8px; cursor: pointer; }
-.today-progress-track { height: 6px; border-radius: 8px; background: var(--divider); overflow: hidden; margin: 12px 0 10px; }
-#todayProgressBar { display: block; height: 100%; width: 0; background: var(--success); border-radius: inherit; transition: width .25s ease; }
-.today-stats { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; color: var(--text-secondary); white-space: nowrap; }
-.today-stats b { color: var(--text-main); font-weight: 700; }
-.today-stats .today-due { color: var(--text-tertiary); font-size: 11px; }
-.today-card-stack { min-height: 330px; max-height: 410px; width: 100%; flex: 1 0 330px; }
-.today-flashcard { padding: 18px 18px 14px; }
-.today-flashcard .card-center-body { min-height: 0; padding: 5px 0; }
-.today-flashcard .card-top-bar { flex-shrink: 0; }
-.today-flashcard.is-revealed .revealed-content { max-height: min(210px, 100%); overflow-y: auto; }
-.today-flashcard .swipe-badge { font-size: 20px; }
-.today-flashcard .swipe-badge.fav { color: var(--danger); border-color: var(--danger); }
-.today-controls { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 8px; width: 100%; flex-shrink: 0; margin: 2px 0 0; }
-.today-rate { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border: 1px solid transparent; border-radius: 14px; background: var(--card-bg); padding: 11px 4px; cursor: pointer; font-family: inherit; box-shadow: var(--shadow-sm); transition: transform .15s ease; min-height: 60px; }
-.today-rate:active { transform: scale(.96); }
-.today-rate strong { font-size: 14px; font-weight: 750; }
-.today-rate span { font-size: 10px; font-weight: 600; white-space: nowrap; }
-.today-again { color: #D6382F; background: var(--danger-light); border-color: rgba(255,69,58,.15); }
-.today-hard { color: #A95C00; background: var(--warning-light); border-color: rgba(255,159,10,.18); }
-.today-known { color: #197D3D; background: var(--success-light); border-color: rgba(48,209,88,.18); }
-.today-extra { display: flex; justify-content: center; }
-.today-extra:empty { display: none; }
-.today-extra button { border: 0; background: transparent; color: var(--primary); font-family: inherit; font-size: 12px; font-weight: 650; padding: 5px; cursor: pointer; }
-.today-empty { padding: 24px; }
-@media (max-width: 350px) {
-  .today-summary { padding: 11px; }
-  .today-stats { font-size: 10px; }
-  .today-stats .today-due { font-size: 10px; }
-  .today-rate span { font-size: 9px; }
-}
-.today-extra:not(:has(button:not([hidden]))) { display: none; }
-@media (max-height: 710px) {
-  #tabToday { gap: 8px; }
-  .today-summary { padding: 10px 12px; }
-  .today-card-stack { min-height: 275px; flex-basis: 275px; }
-  .today-rate { min-height: 50px; padding: 7px 4px; }
-  .today-flashcard { padding: 14px 15px 10px; }
-  .today-flashcard .english-word { font-size: 28px; }
-  .today-flashcard .korean-meaning { font-size: 16px; margin-bottom: 6px; }
-}
+.card-controls-bar .action-btn,
+.card-controls-bar .fab-favorite { width: 52px; height: 52px; flex: 0 0 52px; }
+.card-controls-bar .fab-favorite.active { transform: none; }
+.card-controls-bar .fab-favorite svg { width: 24px; height: 24px; }
+.card-controls-bar button:disabled { opacity: .35; cursor: default; pointer-events: none; }
+.today-progress-row { display: flex; align-items: center; gap: 10px; width: 100%; max-width: 350px; flex-shrink: 0; margin: 6px auto 2px; }
+.today-progress-track { flex: 1; height: 5px; border-radius: 8px; background: var(--divider); overflow: hidden; }
+#todayProgressBar { display: block; height: 100%; width: 0; background: var(--primary); border-radius: inherit; transition: width .25s ease; }
+#todayProgressText { font-size: 12px; font-weight: 700; color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+#tabToday .swipe-badge.fav { color: var(--danger); border-color: var(--danger); }

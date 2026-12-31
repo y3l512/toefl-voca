@@ -1,58 +1,82 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { freshData, validData, candidates, rate, stats, addDays } = require('../today-review');
-const words = Array.from({length: 45}, (_, i) => ({id: 'w'+i, word: 'word'+String(i).padStart(2,'0'), tier: i<20 ? 1 : 2}));
-const ids = new Set(words.map(w=>w.id));
+const { freshData, validData, startSession, rate, undo, addDays, GOAL } = require('../today-review');
+const words = Array.from({length: 90}, (_, i) => ({id: 'w'+i, word: 'word'+String(i).padStart(2,'0'), tier: i<40 ? 1 : 2}));
 const tier = w=>w.tier;
-const d = '2026-12-31';
-const select = (data, day=d, known=new Set())=>candidates(words,data,day,tier,known);
-test('30 distinct words, frequency order, daily cap, no mutation of source',()=>{
+const day = '2026-12-31';
+function start(data,d=day,known=new Set(),fav=new Set()){return startSession(data,words,d,tier,known,fav);}
+function finish(data,d){while(data.session.queue.length) assert.equal(rate(data,data.session.queue[0],'known',d),true);}
+test('fixed 30 distinct frequency-sorted cards, stable across same-day reload',()=>{
   const data=freshData(), snapshot=JSON.stringify(words);
-  for(let i=0;i<30;i++){
-    const next=select(data).word;
-    assert.equal(next.id,'w'+i);
-    rate(data,next.id,'known',d,ids);
-  }
-  assert.equal(select(data).word,null);
-  assert.deepEqual(stats(data,d,ids),{total:30,learned:30,reviewed:0});
+  assert.equal(start(data),true);
+  assert.deepEqual(data.session.queue,words.slice(0,30).map(w=>w.id));
+  const reload=validData(JSON.parse(JSON.stringify(data)));
+  assert.equal(start(reload,day,new Set(['w0']),new Set(['w38'])),false);
+  assert.deepEqual(reload.session.queue,data.session.queue);
   assert.equal(JSON.stringify(words),snapshot);
 });
-test('due first next day, legacy known deprioritized, unchanged',()=>{
-  const data=freshData(), known=new Set(['w0']);
-  assert.equal(select(data,d,known).word.id,'w1');
-  rate(data,'w35','hard',d,ids);
-  assert.equal(select(data,addDays(d,1),known).word.id,'w35');
-  rate(data,'w35','known',addDays(d,1),ids);
-  assert.deepEqual(stats(data,addDays(d,1),ids),{total:1,learned:0,reviewed:1});
-  assert.deepEqual([...known],['w0']);
+test('unlimited unknown repeats never increment, only known finishes all 30',()=>{
+  const data=freshData();start(data);
+  for(let i=0;i<120;i++)assert.equal(rate(data,data.session.queue[0],'again',day),true);
+  assert.equal(data.session.completed.length,0);
+  assert.equal(data.session.queue.length,30);
+  finish(data,day);
+  assert.equal(data.session.completed.length,GOAL);
+  assert.equal(new Set(data.session.completed).size,GOAL);
+  assert.equal(rate(data,'w0','known',day),false);
 });
-test('again after 3 other distinct words, repeat not counted; second miss tomorrow',()=>{
-  const data=freshData();
-  rate(data,'w0','again',d,ids);
-  for(let i=1;i<=3;i++){
-    assert.equal(select(data).word.id,'w'+i);
-    rate(data,'w'+i,'known',d,ids);
-  }
-  assert.equal(select(data).word.id,'w0');
-  assert.equal(rate(data,'w0','again',d,ids).due,'2027-01-01');
-  assert.equal(select(data).progress.total,4);
-  assert.equal(select(data).word.id,'w4');
+test('remaining single card repeats until known; undo restores correct queue, count and history',()=>{
+  const data=freshData();start(data);
+  for(let i=0;i<29;i++)rate(data,data.session.queue[0],'known',day);
+  const id=data.session.queue[0];
+  for(let i=0;i<5;i++)rate(data,id,'again',day);
+  assert.equal(data.session.completed.length,29);
+  assert.equal(data.session.queue[0],id);
+  rate(data,id,'known',day);
+  assert.equal(data.cards[id].due,'2027-01-01');
+  assert.equal(undo(data,day),true);
+  assert.equal(data.session.completed.length,29);
+  assert.equal(data.cards[id].lastRating,'again');
+  assert.equal(data.session.queue[0],id);
+  rate(data,id,'known',day);
+  assert.equal(data.session.completed.length,30);
 });
-test('correct intervals D+1, D+3, D+7, reset on hard',()=>{
-  const data=freshData();
-  assert.equal(rate(data,'w0','known',d).due,'2027-01-01');
-  assert.equal(rate(data,'w0','known','2027-01-01').due,'2027-01-03');
-  assert.equal(rate(data,'w0','known','2027-01-03').due,'2027-01-07');
-  assert.equal(rate(data,'w0','hard','2027-01-07').due,'2027-01-08');
-  assert.equal(rate(data,'w0','known','2027-01-08').due,'2027-01-09');
+test('daily deck mixes due reviews and new high-frequency words, remains fixed',()=>{
+  const data=freshData();start(data);finish(data,day);
+  const next=addDays(day,1);start(data,next);
+  assert.equal(data.session.queue.length,30);
+  assert.equal(data.session.queue.filter(id=>data.cards[id]).length,25);
+  assert.equal(data.session.queue.filter(id=>!data.cards[id]).length,5);
+  assert.equal(data.session.completed.length,0);
+  assert.equal(undo(data,next),false);
+  const id=data.session.queue[0];rate(data,id,'known',next);
+  assert.equal(data.cards[id].due,'2027-01-03');
 });
-test('custom goal respected, repeat after goal still available, invalid data defaults',()=>{
-  const data=freshData(); data.goal=10;
-  for(let i=0;i<9;i++)rate(data,'w'+i,'known',d,ids);
-  rate(data,'w9','again',d,ids);
-  assert.equal(select(data).word.id,'w9');
-  rate(data,'w9','known',d,ids);
-  assert.equal(select(data).word,null);
-  assert.equal(select(data).progress.total,10);
-  assert.equal(validData({version:1,goal:5,cards:{}}).goal,30);
+test('unfinished failed words go first next day and remaining unfinished are preserved',()=>{
+  const data=freshData();start(data);
+  rate(data,'w0','again',day);rate(data,'w1','known',day);
+  start(data,addDays(day,1));
+  assert.equal(data.session.queue[0],'w0');
+  assert.equal(data.session.queue.length,30);
+  assert(data.session.queue.includes('w29'));
+  assert.equal(data.session.completed.length,0);
+});
+test('legacy known ignored when fresh available; favorite priority within tier; v1 migrated',()=>{
+  const known=new Set(['w0']), fav=new Set(['w3']);
+  const data=validData({version:1,goal:10,cards:{w1:{lastDay:day,lastRating:'known',stage:1,due:'2027-01-01'},w2:{lastDay:day,lastRating:'again',stage:0,due:day}}});
+  start(data,day,known,fav);
+  assert.deepEqual(data.session.completed,['w1']);
+  assert.equal(data.session.queue[0],'w2');
+  assert.equal(data.session.queue[1],'w3');
+  assert.equal(data.session.queue.length,29);
+  assert(!data.session.queue.includes('w0'));
+  assert.deepEqual([...known],['w0']);assert.deepEqual([...fav],['w3']);
+});
+test('last-day wrong resets spaced interval even if previously remembered',()=>{
+  const data=freshData();start(data);finish(data,day);
+  const next='2027-01-01';start(data,next);
+  const id=data.session.queue[0];rate(data,id,'again',next);
+  while(data.session.queue[0]!==id)rate(data,data.session.queue[0],'known',next);
+  rate(data,id,'known',next);
+  assert.equal(data.cards[id].due,'2027-01-02');
 });

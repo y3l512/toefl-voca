@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>VocaCards - iOS 18 Flashcard App</title>
-  <link rel="stylesheet" href="styles.css?v=20261231_2">
+  <link rel="stylesheet" href="styles.css?v=20261231_3">
   <!-- Firebase App & Firestore Compat SDKs -->
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
@@ -21,13 +21,13 @@
       <div class="header-title-group">
         <div style="display: flex; align-items: center; gap: 8px;">
           <h1 id="headerTitle">오늘의 단어</h1>
-          <span class="progress-pill" id="cardProgressPill">0/0</span>
+          <span class="progress-pill" id="cardProgressPill" style="display:none">0/0</span>
           <button class="cloud-badge-btn" id="btnCloudBadge" title="클라우드 동기화 설정" style="display: none !important;">
             <span class="badge-dot" id="badgeDot"></span>
             <span id="badgeText">클라우드 설정</span>
           </button>
         </div>
-        <span class="subtitle" id="headerSubtitle">오늘의 신규 학습과 복습</span>
+        <span class="subtitle" id="headerSubtitle" hidden></span>
       </div>
 
       <!-- Segmented Control for View Mode (Tab 1 & Tab 2) -->
@@ -64,40 +64,47 @@
     <!-- App Main Body Panels -->
     <main class="app-content">
 
-      <!-- Today's independent spaced-review mode -->
+      <!-- Today's scheduled cards share the original deck and controls -->
       <section class="tab-panel active" id="tabToday">
-        <div class="today-summary">
-          <div class="today-progress-head">
-            <div>
-              <div class="today-caption">오늘의 학습 목표</div>
-              <strong id="todayProgressText">0 / 30개</strong>
-            </div>
-            <label class="today-goal-setting" for="todayGoal">하루 목표
-              <select id="todayGoal" aria-label="하루 학습 목표량">
-                <option value="10">10개</option><option value="20">20개</option>
-                <option value="30" selected>30개</option><option value="40">40개</option>
-                <option value="50">50개</option><option value="60">60개</option>
-              </select>
-            </label>
+        <div class="card-view-container" id="todayCardView">
+          <div class="today-progress-row">
+            <div class="today-progress-track" id="todayProgressTrack" role="progressbar" aria-label="오늘 학습 진행률" aria-valuemin="0" aria-valuenow="0" aria-valuemax="30"><span id="todayProgressBar"></span></div>
+            <span id="todayProgressText">0/30</span>
           </div>
-          <div class="today-progress-track" id="todayProgressTrack" role="progressbar" aria-label="오늘 학습 진행률" aria-valuemin="0" aria-valuenow="0" aria-valuemax="30"><span id="todayProgressBar"></span></div>
-          <div class="today-stats">
-            <span>신규 <b id="todayNewCount">0개</b></span>
-            <span>복습 <b id="todayReviewCount">0개</b></span>
-            <span class="today-due">예정 <b id="todayDueCount">0개 남음</b></span>
+          <div class="card-stack" id="todayDeck">
+            <div class="empty-stack-card"><h3>단어를 불러오는 중</h3></div>
           </div>
-        </div>
-        <div class="card-stack today-card-stack" id="todayDeck">
-          <div class="empty-stack-card today-empty"><h3>단어를 불러오는 중</h3></div>
-        </div>
-        <div class="today-controls" id="todayControls" hidden>
-          <button class="today-rate today-again" id="todayAgain" type="button"><strong>모름</strong><span>오늘 다시</span></button>
-          <button class="today-rate today-hard" id="todayHard" type="button"><strong>헷갈림</strong><span>내일 다시</span></button>
-          <button class="today-rate today-known" id="todayKnown" type="button"><strong>기억남</strong><span>간격 늘리기</span></button>
-        </div>
-        <div class="today-extra">
-          <button id="todayFinish" type="button" hidden>오늘 마치기</button>
-          <button id="todayContinue" type="button" hidden>남은 단어 다시 보기</button>
+          <div class="card-controls-bar">
+            <!-- Swipe Favorite (Red/Orange X) -->
+            <button class="action-btn btn-pass" id="todayAgain" type="button" aria-label="모름" title="모름 · 다시 복습">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+              </svg>
+            </button>
+
+            <!-- Undo Last Swipe -->
+            <button class="action-btn btn-undo" id="todayUndo" type="button" aria-label="되돌리기" title="되돌리기">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <path d="M3 7v6h6"></path>
+                <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"></path>
+              </svg>
+            </button>
+
+            <!-- Prominent Star FAB (Favorite Top Card) -->
+            <button class="fab-favorite" id="todayFavorite" aria-pressed="false" type="button" aria-label="현재 단어 찜하기" title="현재 단어 찜하기">
+              <svg viewBox="0 0 24 24">
+                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+              </svg>
+            </button>
+
+            <!-- Swipe Know (Green V) -->
+            <button class="action-btn btn-know" id="todayKnown" type="button" aria-label="기억남" title="기억남 · 오늘 완료">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                <polyline points="20 6 9 17 4 12"></polyline>
+              </svg>
+            </button>
+          </div>
         </div>
       </section>
 
@@ -354,8 +361,8 @@
   </div>
 
   <script src="firebase-config.js?v=20261231_1"></script>
-  <script src="app.js?v=20261231_2"></script>
-  <script src="today-review.js?v=20261231_2"></script>
+  <script src="app.js?v=20261231_3"></script>
+  <script src="today-review.js?v=20261231_3"></script>
 </body>
 </html>
 

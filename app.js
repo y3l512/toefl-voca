@@ -1403,7 +1403,11 @@ function updateHeader() {
   const pill = document.getElementById('cardProgressPill');
   if (!headerTitle || !headerSubtitle) return;
 
-  if (state.currentTab === 'tabAll') {
+  headerSubtitle.hidden = state.currentTab === 'tabToday';
+  if (state.currentTab === 'tabToday') {
+    headerTitle.textContent = '오늘의 단어';
+    if (pill) pill.style.display = 'none';
+  } else if (state.currentTab === 'tabAll') {
     headerTitle.textContent = '전체 단어장';
     headerSubtitle.textContent = `총 ${state.words.length}개의 단어 중 ${state.knownWords.size}개 암기 완료`;
     if (pill) {
@@ -1694,6 +1698,10 @@ function attachCardEvents(cardEl, wordObj, tabName) {
 }
 
 function popTopCard(direction, wordObj, tabName) {
+  if (tabName === 'tabToday') {
+    if (typeof rateTodayCard === 'function') rateTodayCard(direction, wordObj.id);
+    return;
+  }
   const stack = tabName === 'tabAll' ? state.allCardStack : state.favCardStack;
   if (!wordObj || stack.length === 0 || stack[stack.length - 1].id !== wordObj.id) return;
 
