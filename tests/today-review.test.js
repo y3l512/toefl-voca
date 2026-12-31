@@ -45,8 +45,8 @@ test('daily deck mixes due reviews and new high-frequency words, remains fixed',
   const data=freshData();start(data);finish(data,day);
   const next=addDays(day,1);start(data,next);
   assert.equal(data.session.queue.length,30);
-  assert.equal(data.session.queue.filter(id=>data.cards[id]).length,25);
-  assert.equal(data.session.queue.filter(id=>!data.cards[id]).length,5);
+  assert.equal(data.session.queue.filter(id=>data.cards[id]).length,15);
+  assert.equal(data.session.queue.filter(id=>!data.cards[id]).length,15);
   assert.equal(data.session.completed.length,0);
   assert.equal(undo(data,next),false);
   const id=data.session.queue[0];rate(data,id,'known',next);
@@ -187,4 +187,93 @@ test('Firebase adapter writes only isolated today document with transactional re
   sandbox.cloudListenTodayReview(value=>received=value,err=>{throw err;});
   snapshotListener({exists:true,metadata:{hasPendingWrites:false,fromCache:false},data:()=>persisted});
   assert.equal(received.revision,1);
+});
+
+const { firstAttempts, freshTarget } = require('../today-review');
+function completedWithRecall(remembered) {
+  const data=freshData();start(data);
+  for(let i=0;i<30;i++) rate(data,data.session.queue[0],i<remembered?'known':'again',day);
+  finish(data,day);
+  return data;
+}
+test('first-pass accuracy chooses 15/10/5 at exact 80% and 60% boundaries',()=>{
+  for(const [remembered,target] of [[30,15],[24,15],[23,10],[18,10],[17,5],[0,5]]){
+    const data=completedWithRecall(remembered);
+    const next=addDays(day,1);
+    assert.equal(freshTarget(data.session,next),target);
+    start(data,next);
+    assert.equal(data.session.queue.filter(id=>!data.cards[id]).length,target);
+    assert.equal(data.session.queue.length,30);
+  }
+});
+test('repeated misses and later success count as one initial miss, even beyond undo history limit',()=>{
+  const data=freshData();start(data);
+  for(let i=0;i<150;i++)rate(data,data.session.queue[0],'again',day);
+  finish(data,day);
+  assert.equal(Object.values(firstAttempts(data.session)).length,30);
+  assert.equal(Object.values(firstAttempts(data.session)).filter(r=>r==='known').length,0);
+  assert.equal(freshTarget(data.session,addDays(day,1)),5);
+});
+test('undo restores first-pass measurement and subsequent attempt can be rated again',()=>{
+  const data=freshData();start(data);
+  rate(data,'w0','again',day);
+  assert.equal(firstAttempts(data.session).w0,'again');
+  undo(data,day);
+  assert.equal(firstAttempts(data.session).w0,undefined);
+  rate(data,'w0','known',day);
+  assert.equal(firstAttempts(data.session).w0,'known');
+  undo(data,day);
+  assert.equal(firstAttempts(data.session).w0,undefined);
+});
+test('old v2 history reconstructs first attempts without resetting today or inventing accuracy',()=>{
+  const data=completedWithRecall(18);
+  const old=JSON.parse(JSON.stringify(data));
+  delete old.session.firstAttempts;
+  for(const h of old.session.history){delete h.firstAttemptBefore;delete h.rating;}
+  assert.equal(Object.values(firstAttempts(old.session)).filter(r=>r==='known').length,18);
+  assert.equal(freshTarget(old.session,addDays(day,1)),10);
+  assert.equal(start(old,day),false);
+  assert.equal(old.session.completed.length,30);
+  const short=freshData();start(short);rate(short,'w0','known',day);
+  assert.equal(freshTarget(short.session,addDays(day,1)),10);
+  assert.equal(freshTarget(data.session,addDays(day,2)),10);
+});
+test('exam taper caps fresh target, final days select familiar cards only, normal mode resumes',()=>{
+  const data=freshData();start(data,'2027-01-08');finish(data,'2027-01-08');
+  assert.equal(freshTarget(data.session,'2027-01-09'),5);
+  start(data,'2027-01-09');
+  assert.equal(data.session.queue.filter(id=>!data.cards[id]).length,5);
+  finish(data,'2027-01-09');
+  start(data,'2027-01-10');
+  assert.equal(data.session.queue.filter(id=>!data.cards[id]).length,5);
+  finish(data,'2027-01-10');
+  start(data,'2027-01-13');
+  assert.equal(data.session.queue.filter(id=>!data.cards[id]).length,0);
+  assert.equal(data.session.queue.length,30);
+  finish(data,'2027-01-13');
+  assert.equal(freshTarget(data.session,'2027-01-14'),0);
+  assert.equal(freshTarget(data.session,'2027-01-17'),10);
+});
+test('urgent failed due cards override the fresh quota and carryover is never dropped',()=>{
+  const data=freshData();start(data);
+  for(let i=0;i<30;i++)rate(data,data.session.queue[0],'again',day);
+  const pending=data.session.queue.slice();
+  start(data,addDays(day,1));
+  assert.deepEqual(data.session.queue,pending);
+  assert.equal(data.session.queue.length,30);
+});
+test('first-pass results synchronize consistently across two device transactions',()=>{
+  const a=newSyncState(null,'adaptivePhone'),b=newSyncState(null,'adaptivePC');
+  enact(a,{type:'ensure',day},ctx);
+  let server=upload(a,blankRecord());server=upload(b,server);
+  const id=server.data.session.queue[0];
+  enact(a,{type:'rate',day,id,rating:'again'},ctx);
+  server=upload(a,server);adopt(b,server);
+  assert.equal(firstAttempts(b.base.data.session)[id],'again');
+  enact(b,{type:'undo',day,target:undoToken(b.base.data.session.history.at(-1))},ctx);
+  server=upload(b,server);adopt(a,server);
+  assert.equal(firstAttempts(a.base.data.session)[id],undefined);
+  enact(a,{type:'rate',day,id,rating:'known'},ctx);
+  server=upload(a,server);adopt(b,server);
+  assert.equal(firstAttempts(b.base.data.session)[id],'known');
 });

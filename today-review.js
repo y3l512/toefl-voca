@@ -20,6 +20,31 @@
     const session = value.version === 2 && value.session;
     return { version: 2, cards: value.cards, session: session && Array.isArray(session.queue) && Array.isArray(session.completed) && Array.isArray(session.history) ? session : null };
   }
+  // Estimate recall from the first response to each distinct word, not eventual completion.
+  // Existing v2 sessions can be reconstructed from their undo snapshots when evidence is available.
+  function firstAttempts(session) {
+    if (!session) return {};
+    if (session.firstAttempts && typeof session.firstAttempts==='object' && !Array.isArray(session.firstAttempts)) return session.firstAttempts;
+    const attempts={};
+    for(let i=0;i<session.history.length;i++){
+      const entry=session.history[i];
+      if(!entry || !entry.id || Object.hasOwn(attempts,entry.id) || entry.prior?.lastDay===session.day) continue;
+      const after=session.history[i+1]?.completed || session.completed;
+      attempts[entry.id]=entry.rating || (after.includes(entry.id)?'known':'again');
+    }
+    session.firstAttempts=attempts;
+    return attempts;
+  }
+  function freshTarget(previous, day) {
+    // A short or missing previous session is not enough evidence to raise/lower the baseline.
+    const observed=previous?.day===addDays(day,-1) ? Object.values(firstAttempts(previous)).filter(r=>r==='known'||r==='again') : [];
+    const accuracy=observed.length>=10 ? observed.filter(r=>r==='known').length/observed.length : null;
+    let target=accuracy===null?10:accuracy>=.8?15:accuracy>=.6?10:5;
+    // Temporary exam taper; normal adaptive behavior resumes after the exam.
+    if(day>='2027-01-09' && day<='2027-01-12')target=Math.min(target,5);
+    if(day>='2027-01-13' && day<='2027-01-16')target=0;
+    return target;
+  }
   function startSession(data, words, day, tier = () => 3, known = new Set(), favorites = new Set()) {
     if (!words.length) return false;
     const pool = new Map(words.filter(w=>w?.id).map(w=>[w.id,w]));
@@ -49,21 +74,39 @@
       Number(data.cards[b].lastRating!=='known')-Number(data.cards[a].lastRating!=='known') ||
       String(data.cards[a].due).localeCompare(String(data.cards[b].due)) || cmp(a,b));
     const unseen = all.filter(id=>!data.cards[id] && !known.has(id)).sort(cmp);
-    // Keep a small stream of fresh high-frequency words when possible, but never displace unfinished cards.
-    const reserve = Math.min(5, unseen.filter(id=>!selected.has(id)).length, GOAL-selected.size);
+    // Unfinished cards and overdue failed cards are always more important than fresh quota.
+    add(due.filter(id=>data.cards[id].lastRating!=='known'));
+    const target=freshTarget(prev,day);
+    // Cards carried over without an attempt count as fresh exposure, not an additional fresh quota.
+    const freshAlready=queue.filter(id=>!data.cards[id]&&!known.has(id)).length;
+    const reserve=Math.min(Math.max(0,target-freshAlready),unseen.filter(id=>!selected.has(id)).length,GOAL-selected.size);
     add(due,GOAL-reserve);
-    add(unseen);
+    const taper=day>='2027-01-09'&&day<='2027-01-16';
+    if(target>0) add(unseen,taper?selected.size+reserve:GOAL);
     add(due);
-    add(all.filter(id=>!data.cards[id]).sort(cmp)); // legacy-known cards only when fresh/due are exhausted
+    if(taper) {
+      // In the exam taper, fill from familiar cards before adding beyond the fresh target.
+      add(all.filter(id=>!data.cards[id]&&known.has(id)).sort(cmp));
+    } else {
+      add(all.filter(id=>!data.cards[id]).sort(cmp));
+    }
     add(all.filter(id=>data.cards[id]).sort((a,b)=>String(data.cards[a].due).localeCompare(String(data.cards[b].due))||cmp(a,b)));
-    data.session = { day, queue, completed, history: [] };
+    if(taper&&target>0) add(unseen); // only if there are too few familiar cards to fill 30
+
+    // If the user has too few familiar cards in the final days, leave the smaller review deck
+    // rather than introducing new material against the exam taper.
+    data.session = { day, queue, completed, history: [], firstAttempts:{} };
     return true;
   }
   function rate(data, id, rating, day, actionId = null, allowRebase = false) {
     const s = data.session;
     if (!s || s.day!==day || (allowRebase ? !s.queue.includes(id) : s.queue[0]!==id) || !['again','known'].includes(rating)) return false;
     const prior = data.cards[id];
-    s.history.push({ id, actionId, queue:s.queue.slice(), completed:s.completed.slice(), prior:prior ? {...prior} : null });
+    const attempts=firstAttempts(s);
+    const firstAttemptBefore=Object.hasOwn(attempts,id)?attempts[id]:null;
+    // An already-attempted card imported from a partial old history has no proven first result.
+    if(firstAttemptBefore===null && prior?.lastDay!==day) attempts[id]=rating;
+    s.history.push({ id, actionId, rating, firstAttemptBefore, queue:s.queue.slice(), completed:s.completed.slice(), prior:prior ? {...prior} : null });
     if (s.history.length > MAX_HISTORY) s.history.shift();
     s.queue.splice(s.queue.indexOf(id),1);
     if (rating === 'again') {
@@ -79,7 +122,12 @@
   function undo(data, day) {
     const s=data.session;
     if (!s || s.day!==day || !s.history.length) return false;
+    const attempts=firstAttempts(s);
     const last=s.history.pop();
+    if(Object.hasOwn(last,'firstAttemptBefore')){
+      if(last.firstAttemptBefore===null)delete attempts[last.id];
+      else attempts[last.id]=last.firstAttemptBefore;
+    }else if(last.prior?.lastDay!==day)delete attempts[last.id];
     s.queue=last.queue;
     s.completed=last.completed;
     if (last.prior) data.cards[last.id]=last.prior;
@@ -108,6 +156,11 @@
       // Keep the server's 30 IDs; import matching completions without counting extra cards.
       const done=new Set(legacy.session.completed);
       const overlap=data.session.queue.filter(id=>done.has(id));
+      const sharedAttempts=firstAttempts(data.session), legacyAttempts=firstAttempts(legacy.session);
+      const sharedIds=new Set([...data.session.queue,...data.session.completed]);
+      for(const [id,result] of Object.entries(legacyAttempts)){
+        if(sharedIds.has(id)&&!Object.hasOwn(sharedAttempts,id)&&['known','again'].includes(result))sharedAttempts[id]=result;
+      }
       if(overlap.length) {
         data.session.completed.push(...overlap);
         data.session.queue=data.session.queue.filter(id=>!done.has(id));
@@ -159,7 +212,7 @@
     return applyActions(sync.base,sync.pending,context).record.data;
   }
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { GOAL, dayKey, addDays, freshData, validData, startSession, rate, undo, blankRecord, newSyncState, adopt, enact, applyActions, undoToken, mergeSeed };
+    module.exports = { GOAL, dayKey, addDays, freshData, validData, startSession, rate, undo, firstAttempts, freshTarget, blankRecord, newSyncState, adopt, enact, applyActions, undoToken, mergeSeed };
     return;
   }
 
